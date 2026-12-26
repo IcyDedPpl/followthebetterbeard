@@ -1,0 +1,49 @@
+name: Restore website assets
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/restore-assets.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decode and verify website assets
+        run: |
+          python3 - <<'PY'
+          import os, base64, json, hashlib
+          if os.path.isdir('.asset-upload'):
+              for name in os.listdir('.asset-upload'):
+                  if name.endswith('.b64'):
+                      with open(os.path.join('.asset-upload', name)) as f:
+                          data = base64.b64decode(f.read(), validate=True)
+                      with open(name[:-4], 'wb') as f:
+                          f.write(data)
+              with open('.asset-upload/manifest.json') as f:
+                  manifest = json.load(f)
+              for name, info in manifest.items():
+                  with open(name, 'rb') as f:
+                      data = f.read()
+                  assert len(data) == info['size'], name
+                  assert hashlib.sha256(data).hexdigest() == info['sha256'], name
+                  print('Verified', name, len(data))
+          PY
+          if [ -d .asset-upload ]; then
+            git rm -r .asset-upload
+            git add -A
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Restore verified website images and video"
+            git push origin HEAD:main
+          fi
+      - name: Try to enable GitHub Pages
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/pages" -f build_type=legacy -f 'source[branch]=main' -f 'source[path]=/' -f cname=followthebetterbeard.com
+          gh api "repos/$GITHUB_REPOSITORY/pages"
